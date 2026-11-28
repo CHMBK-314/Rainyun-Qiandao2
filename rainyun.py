@@ -626,23 +626,33 @@ def run_checkin(account_user=None, account_pwd=None):
                     logger_adapter.warning(f"验证码环节异常: {captcha_e}")
                     driver.switch_to.default_content() 
 
-                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+                                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
                 try:
                     wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
                     logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
                     
+                    # 1. 寻找包含“500 积分”的文字标签
                     target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
                     
-                    # 暴力 JS 连点父级和祖父级，确保触发
-                    logger_adapter.info("执行 JS 强制点击卡片...")
-                    driver.execute_script("arguments[0].parentNode.click();", target_span)
-                    time.sleep(1)
-                    driver.execute_script("arguments[0].parentNode.parentNode.click();", target_span)
+                    # 2. 向上找父级，找到那个真正带有点击事件的卡片 div
+                    # 注意：这里我们用更精确的 xpath 寻找祖先 div
+                    card_div = target_span.find_element(By.XPATH, "./ancestor::div[contains(@class, 'daily-check-in') or contains(@class, 'item')][1]")
                     
-                    logger_adapter.info("🎉 已发送领奖点击指令，等待系统响应...")
-                    time.sleep(5) # 强行等待后端处理
+                    # 3. 使用 Selenium 原生的 ActionChains 模拟鼠标悬停并点击（比 JS 点击更真实）
+                    logger_adapter.info("使用 ActionChains 模拟真实鼠标点击...")
+                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", card_div)
+                    time.sleep(0.5)
+                    from selenium.webdriver.common.action_chains import ActionChains
+                    ActionChains(driver).move_to_element(card_div).click().perform()
                     
-                    # 领奖后可能再次弹验证码
+                    logger_adapter.info("🎉 已点击 500 积分卡片，等待系统响应...")
+                    time.sleep(3)
+                    
+                    # --- 核心动作：截个图看看点击后网页到底弹了什么妖魔鬼怪 ---
+                    driver.save_screenshot("after_click.png")
+                    logger_adapter.info("已保存点击后的现场截图 after_click.png")
+                    
+                    # 处理可能出现的验证码
                     try:
                         state = wait_captcha_or_modal(driver, timeout)
                         if state == "captcha":
@@ -655,16 +665,6 @@ def run_checkin(account_user=None, account_pwd=None):
                     except Exception:
                         pass
                         
-                    # 尝试关闭可能出现的“确认”按钮
-                    try:
-                        confirm_btn = WebDriverWait(driver, 2).until(
-                            EC.element_to_be_clickable((By.XPATH, "//button[contains(., '确') or contains(., '知道')]"))
-                        )
-                        driver.execute_script("arguments[0].click();", confirm_btn)
-                        logger_adapter.info("已关闭额外提示弹窗")
-                    except Exception:
-                        pass
-                        
                 except Exception as inner_e:
                     logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
                     
@@ -674,22 +674,29 @@ def run_checkin(account_user=None, account_pwd=None):
         # ================= 第四步：刷新页面并获取当前积分 =================
         try:
             logger_adapter.info("刷新页面以同步最新积分...")
-            driver.refresh()  # 刷新页面，彻底解决遮挡和状态不同步的问题
+            driver.refresh()
             time.sleep(3)
             
-            # 重新寻找积分数值
             points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), ',') or contains(text(), '分')] | //div[contains(text(), '积分')]/preceding-sibling::h3")))
+            points_raw = points_element.text if points_element else ""
             
-            if points_element is not None:
-                points_raw = points_element.text
-                clean_points = ''.join(re.findall(r'\d+', points_raw))
-                current_points = int(clean_points) if clean_points else 0
-            else:
-                current_points = 0
-                
+            clean_points = ''.join(re.findall(r'\d+', points_raw))
+            current_points = int(clean_points) if clean_points else 0
+            
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
             current_points = 0
+
+        # ================= 修复崩溃：补全 return 语句 =================
+        logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
+        logger_adapter.info("签到任务执行成功！")
+        return {
+            'status': True,
+            'msg': '签到成功',
+            'points': current_points,
+            'username': masked_user,
+            'retries': retry_stats['count']
+        }
                 
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
