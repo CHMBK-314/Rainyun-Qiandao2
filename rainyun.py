@@ -633,39 +633,54 @@ def run_checkin(account_user=None, account_pwd=None):
                 logger_adapter.warning(f"验证码处理环节跳过或出现异常: {captcha_e}")
                 driver.switch_to.default_content() # 确保切回主页面
 
-            # ================= 第三步：处理新增的积分选择弹窗 =================
+                   # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+        try:
+            # 等待弹窗加载
+            wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
+            logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
+            
+            # 定位“500 积分”并强制点击
+            reward_xpath = "//*[contains(text(), '500 积分')]"
+            reward_btn = wait.until(EC.presence_of_element_located((By.XPATH, reward_xpath)))
+            driver.execute_script("arguments[0].click();", reward_btn)
+            logger_adapter.info("🎉 已选择 500 积分，等待系统响应...")
+            
+            # 给前端留点时间发送请求，并可能触发验证码
+            time.sleep(3)
+            
+            # --- 重点：点击领奖后，极有可能再次触发验证码！---
             try:
-                # 等待弹窗加载（最长等待 10 秒，寻找“选择今日奖励”字样）
-                wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
-                logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
+                state = wait_captcha_or_modal(driver, timeout)
+                if state == "captcha":
+                    logger_adapter.info("领奖触发验证码，正在处理...")
+                    captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
+                    driver.switch_to.frame(captcha_iframe)
+                    process_captcha(driver, wait)
+                    driver.switch_to.default_content()
+                    logger_adapter.info("领奖验证码处理完毕")
+            except Exception:
+                pass # 如果没验证码就直接过了
                 
-                # 定位“500 积分”并点击
-                reward_xpath = "//*[contains(text(), '500 积分')]"
-                reward_btn = wait.until(EC.element_to_be_clickable((By.XPATH, reward_xpath)))
-                
-                # 尝试点击，如果被前端遮罩层拦截则使用 JS 强制点击
-                try:
-                    reward_btn.click()
-                except Exception:
-                    logger_adapter.info("常规点击被拦截，使用 JS 强制点击...")
-                    driver.execute_script("arguments[0].click();", reward_btn)
-                    
-                logger_adapter.info("🎉 选择 500 积分成功，签到完成！")
-                time.sleep(2) # 给前端留点时间发送请求
-                
-            except Exception as inner_e:
-                # 没弹窗可能是因为今天已经签过了，或者UI又变了
-                logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到）: {inner_e}")
-                
-        except Exception as e:
+            # 等待弹窗消失，证明签到请求真的提交了
+            wait.until(EC.invisibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
+            logger_adapter.info("签到弹窗已关闭！")
+            time.sleep(2)
+            
+        except Exception as inner_e:
+            logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
+
+        except Exception as e:  # 这行是你截图里原有的，用来捕获第一步的错误，完美衔接！
             logger_adapter.info(f"今日可能已签到或未找到签到按钮: {e}")
 
-                # ================= 第四步：获取当前积分（使用更稳定的相对定位） =================
+        # ================= 第四步：获取当前积分（更稳定的提取） =================
         try:
-            # 寻找包含“积分”或数字的标题元素，获取文本
-            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '积分') or contains(text(), '分')] | //div[contains(text(), '积分')]/h3 | //h3")))
+            # 寻找积分数值
+            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '积分')]")))
             points_raw = points_element.get_attribute("textContent")
-            current_points = int(''.join(re.findall(r'\d+', points_raw)))
+            if points_raw:
+                current_points = int(''.join(re.findall(r'\d+', points_raw)))
+            else:
+                current_points = 0
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
             current_points = 0
