@@ -634,16 +634,32 @@ def run_checkin(account_user=None, account_pwd=None):
                     # 1. 寻找包含“500 积分”的文字标签
                     target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
                     
-                    # 2. 向上找父级，找到那个真正带有点击事件的卡片 div
-                    # 注意：这里我们用更精确的 xpath 寻找祖先 div
-                    card_div = target_span.find_element(By.XPATH, "./ancestor::div[contains(@class, 'daily-check-in') or contains(@class, 'item')][1]")
-                    
-                    # 3. 使用 Selenium 原生的 ActionChains 模拟鼠标悬停并点击（比 JS 点击更真实）
-                    logger_adapter.info("使用 ActionChains 模拟真实鼠标点击...")
-                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", card_div)
+                                       # 2. 滚动到可视区域
+                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", target_span)
                     time.sleep(0.5)
+                    
+                    # 3. 直接对包含“500 积分”的文字标签进行真实鼠标点击模拟
+                    logger_adapter.info("使用真实鼠标坐标点击‘500 积分’文字...")
                     from selenium.webdriver.common.action_chains import ActionChains
-                    ActionChains(driver).move_to_element(card_div).click().perform()
+                    actions = ActionChains(driver)
+                    actions.move_to_element(target_span)
+                    actions.click_and_hold(target_span)
+                    actions.release(target_span)
+                    actions.perform()
+                    
+                    # 4. 如果物理点击被前端框架拦截，尝试强制派发底层 JavaScript 鼠标事件
+                    try:
+                        driver.execute_script("""
+                            var evt = new MouseEvent('click', {
+                                bubbles: true,
+                                cancelable: true,
+                                view: window
+                            });
+                            arguments[0].dispatchEvent(evt);
+                        """, target_span)
+                        logger_adapter.info("已追加执行底层 JS 鼠标事件派发。")
+                    except Exception as js_e:
+                        logger_adapter.info(f"JS 事件派发跳过: {js_e}")
                     
                     logger_adapter.info("🎉 已点击 500 积分卡片，等待系统响应...")
                     time.sleep(3)
