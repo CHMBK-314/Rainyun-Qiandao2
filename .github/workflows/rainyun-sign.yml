@@ -153,7 +153,14 @@ jobs:
         with:
           path: temp/cookies
           key: rainyun-cookies-${{ steps.hash.outputs.user_hash }}-${{ github.run_id }}
-      
+      - name: 上传点击后的截图
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: debug-screenshot
+          path: after_click.png
+          if-no-files-found: ignore
+
       - name: 清理临时文件
         run: rm -rf temp
         if: always()  # 即使前面步骤失败也执行清理
