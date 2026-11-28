@@ -644,17 +644,23 @@ def run_checkin(account_user=None, account_pwd=None):
         except Exception as e:
             logger_adapter.info(f"今日可能已签到或未找到签到按钮: {e}")
 
-        points_raw = driver.find_element(By.XPATH,
-                                         '//*[@id="app"]/div[1]/div[3]/div[2]/div/div/div[2]/div[1]/div[1]/div/p/div/h3').get_attribute("textContent")
-        current_points = int(''.join(re.findall(r'\d+', points_raw)))
-        logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
-        logger_adapter.info("签到任务执行成功！")
-        return {
-            'status': True,
-            'msg': '签到成功',
-            'points': current_points,
-            'username': masked_user,
-            'retries': retry_stats['count']
+                # ================= 第四步：获取当前积分（使用更稳定的相对定位） =================
+        try:
+            # 寻找包含“积分”或数字的标题元素，获取文本
+            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '积分') or contains(text(), '分')] | //div[contains(text(), '积分')]/h3 | //h3")))
+            points_raw = points_element.get_attribute("textContent")
+            current_points = int(''.join(re.findall(r'\d+', points_raw)))
+        except Exception as e:
+            logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
+            current_points = 0
+            logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
+            logger_adapter.info("签到任务执行成功！")
+            return {
+                'status': True,
+                'msg': '签到成功',
+                'points': current_points,
+                'username': masked_user,
+                'retries': retry_stats['count']
         }
             
     except Exception as e:
