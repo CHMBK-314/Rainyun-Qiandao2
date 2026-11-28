@@ -589,16 +589,13 @@ def run_checkin(account_user=None, account_pwd=None):
         dismiss_modal_confirm(driver, timeout)
         dismiss_modal_confirm(driver, timeout)
         
-                     # ================= 第一步：点击每日签到按钮 =================
-        logger_adapter.info("准备点击每日签到...")
+                            # ================= 第一步：点击每日签到按钮 =================
         try:
+            logger_adapter.info("准备点击每日签到...")
             # 寻找包含“去签到”或“每日签到”的按钮
             sign_xpath = "//button[contains(., '去签到') or contains(., '每日签到') or contains(., '已签到')]"
-            
-            # 等待元素出现
             sign_btn = wait.until(EC.presence_of_element_located((By.XPATH, sign_xpath)))
             
-            # 获取文字，如果是“已签到”，就跳过点击，防止重复报错
             btn_text = sign_btn.text.replace('\n', ' ')
             logger_adapter.info(f"找到签到按钮，当前状态文字：{btn_text}")
             
@@ -614,65 +611,60 @@ def run_checkin(account_user=None, account_pwd=None):
                     logger_adapter.info("常规点击被拦截，使用 JS 强制点击...")
                     driver.execute_script("arguments[0].click();", sign_btn)
                 
-                logger_adapter.info("已点击去签到，等待弹窗...")
+                logger_adapter.info("已点击去签到，等待后续动作...")
             
-            # 注意：下面的第二步和第三步保持你原来的样子，不用动
-            
-            # ================= 第二步：处理可能出现的验证码（保留原有的逻辑） =================
-            try:
-                state = wait_captcha_or_modal(driver, timeout)
-                if state == "captcha":
-                    logger_adapter.info("触发验证码，正在处理...")
-                    captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
-                    driver.switch_to.frame(captcha_iframe)
-                    process_captcha(driver, wait)
-                    driver.switch_to.default_content()
-                    driver.implicitly_wait(5)
-                    logger_adapter.info("验证码处理完毕")
-            except Exception as captcha_e:
-                logger_adapter.warning(f"验证码处理环节跳过或出现异常: {captcha_e}")
-                driver.switch_to.default_content() # 确保切回主页面
+                # ================= 第二步：处理可能出现的验证码 =================
+                try:
+                    state = wait_captcha_or_modal(driver, timeout)
+                    if state == "captcha":
+                        logger_adapter.info("触发验证码，正在处理...")
+                        captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
+                        driver.switch_to.frame(captcha_iframe)
+                        process_captcha(driver, wait)
+                        driver.switch_to.default_content()
+                        driver.implicitly_wait(5)
+                        logger_adapter.info("验证码处理完毕")
+                except Exception as captcha_e:
+                    logger_adapter.warning(f"验证码环节异常: {captcha_e}")
+                    driver.switch_to.default_content() 
 
-                   # ================= 第三步：处理积分选择弹窗及后续验证码 =================
-        try:
-            # 等待弹窗加载
-            wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
-            logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
-            
-            # 定位“500 积分”并强制点击
-            reward_xpath = "//*[contains(text(), '500 积分')]"
-            reward_btn = wait.until(EC.presence_of_element_located((By.XPATH, reward_xpath)))
-            driver.execute_script("arguments[0].click();", reward_btn)
-            logger_adapter.info("🎉 已选择 500 积分，等待系统响应...")
-            
-            # 给前端留点时间发送请求，并可能触发验证码
-            time.sleep(3)
-            
-            # --- 重点：点击领奖后，极有可能再次触发验证码！---
-            try:
-                state = wait_captcha_or_modal(driver, timeout)
-                if state == "captcha":
-                    logger_adapter.info("领奖触发验证码，正在处理...")
-                    captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
-                    driver.switch_to.frame(captcha_iframe)
-                    process_captcha(driver, wait)
-                    driver.switch_to.default_content()
-                    logger_adapter.info("领奖验证码处理完毕")
-            except Exception:
-                pass # 如果没验证码就直接过了
-                
-            # 等待弹窗消失，证明签到请求真的提交了
-            wait.until(EC.invisibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
-            logger_adapter.info("签到弹窗已关闭！")
-            time.sleep(2)
-            
-        except Exception as inner_e:
-            logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
+                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+                try:
+                    wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
+                    logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
+                    
+                    reward_xpath = "//*[contains(text(), '500 积分')]"
+                    reward_btn = wait.until(EC.presence_of_element_located((By.XPATH, reward_xpath)))
+                    driver.execute_script("arguments[0].click();", reward_btn)
+                    logger_adapter.info("🎉 已选择 500 积分，等待系统响应...")
+                    
+                    time.sleep(3) # 等待弹窗反应
+                    
+                    # 领奖后可能再次弹验证码
+                    try:
+                        state = wait_captcha_or_modal(driver, timeout)
+                        if state == "captcha":
+                            logger_adapter.info("领奖触发验证码，正在处理...")
+                            captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
+                            driver.switch_to.frame(captcha_iframe)
+                            process_captcha(driver, wait)
+                            driver.switch_to.default_content()
+                            logger_adapter.info("领奖验证码处理完毕")
+                    except Exception:
+                        pass
+                        
+                    # 等待弹窗消失
+                    wait.until(EC.invisibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
+                    logger_adapter.info("签到弹窗已关闭！")
+                    time.sleep(2)
+                    
+                except Exception as inner_e:
+                    logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
+                    
+        except Exception as e:
+            logger_adapter.info(f"签到流程结束（可能已签到或未找到按钮）: {e}")
 
-        except Exception as e:  # 这行是你截图里原有的，用来捕获第一步的错误，完美衔接！
-            logger_adapter.info(f"今日可能已签到或未找到签到按钮: {e}")
-
-        # ================= 第四步：获取当前积分（更稳定的提取） =================
+        # ================= 第四步：获取当前积分 =================
         try:
             # 寻找积分数值
             points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '积分')]")))
