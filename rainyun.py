@@ -225,16 +225,11 @@ def generate_fingerprint_script(account_id: str):
     return fingerprint_script
 
 def init_selenium(account_id: str, proxy: str = None):
-    modules = import_selenium_modules()
-    webdriver = modules['webdriver']
-    Options = modules['Options']
-    Service = modules['Service']
+    import undetected_chromedriver as uc
     
-    ops = Options()
+    ops = uc.ChromeOptions()
     ops.add_argument("--no-sandbox")
     ops.add_argument("--disable-dev-shm-usage")
-    ops.add_argument("--disable-extensions")
-    ops.add_argument("--disable-plugins")
     
     if proxy:
         ops.add_argument(f"--proxy-server=http://{proxy}")
@@ -250,21 +245,29 @@ def init_selenium(account_id: str, proxy: str = None):
     ops.add_argument("--window-size=1920,1080")
     
     if linux:
-        ops.add_argument("--headless")
+        ops.add_argument("--headless=new")
         ops.add_argument("--disable-gpu")
-        chromedriver_path = "/usr/bin/chromedriver"
         
-        if os.path.exists(chromedriver_path):
-            logger.info(f"使用 Docker 镜像的 ChromeDriver: {chromedriver_path}")
-            service = Service(chromedriver_path)
-        else:
-            logger.info("使用 Selenium Manager 自动管理 ChromeDriver")
-            service = Service()
-        
-        return webdriver.Chrome(service=service, options=ops)
+        try:
+            logger.info("使用 undetected-chromedriver 尝试穿透防作弊盾...")
+            driver = uc.Chrome(options=ops)
+            return driver
+        except Exception as e:
+            logger.error(f"undetected-chromedriver 启动失败，尝试使用常规 Selenium: {e}")
+            from selenium import webdriver
+            from selenium.webdriver.chrome.service import Service
+            ops2 = webdriver.ChromeOptions()
+            ops2.add_argument("--headless=new")
+            ops2.add_argument("--no-sandbox")
+            ops2.add_argument("--disable-dev-shm-usage")
+            chromedriver_path = "/usr/bin/chromedriver"
+            if os.path.exists(chromedriver_path):
+                service = Service(chromedriver_path)
+            else:
+                service = Service()
+            return webdriver.Chrome(service=service, options=ops2)
     else:
-        service = Service()
-        return webdriver.Chrome(service=service, options=ops)
+        return uc.Chrome(options=ops)
 
 def dismiss_modal_confirm(driver, timeout):
     modules = import_selenium_modules()
