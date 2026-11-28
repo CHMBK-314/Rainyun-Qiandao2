@@ -626,66 +626,85 @@ def run_checkin(account_user=None, account_pwd=None):
                     logger_adapter.warning(f"验证码环节异常: {captcha_e}")
                     driver.switch_to.default_content() 
 
-                                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+                                               # ================= 第三步：API 秒签 + 网页点击兜底 =================
+                logger_adapter.info("正在尝试使用 API 接口直接签到...")
+                
+                import requests
+                import json
+                
+                api_success = False
                 try:
-                    wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
-                    logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
+                    # 1. 从当前的 Selenium 浏览器中提取 Cookie
+                    cookies_list = driver.get_cookies()
+                    cookie_str = "; ".join([f"{c['name']}={c['value']}" for c in cookies_list])
                     
-                    # 1. 寻找包含“500 积分”的文字标签
-                    target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
+                    # 2. 尝试获取 CSRF Token (用于 API 请求头)
+                    csrf_token = ""
+                    for c in cookies_list:
+                        if c['name'] == 'X-CSRF-Token':
+                            csrf_token = c['value']
+                            break
                     
-                                       # 2. 滚动到可视区域
-                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", target_span)
-                    time.sleep(0.5)
+                    # 3. 构造 API 签到请求
+                    api_url = "https://api.v2.rainyun.com/user/reward/tasks"
+                    headers = {
+                        "accept": "application/json, text/plain, */*",
+                        "content-type": "application/json",
+                        "origin": "https://app.rainyun.com",
+                        "referer": "https://app.rainyun.com/",
+                        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
+                        "x-csrf-token": csrf_token,
+                        "Cookie": cookie_str
+                    }
                     
-                    # 3. 直接对包含“500 积分”的文字标签进行真实鼠标点击模拟
-                    logger_adapter.info("使用真实鼠标坐标点击‘500 积分’文字...")
-                    from selenium.webdriver.common.action_chains import ActionChains
-                    actions = ActionChains(driver)
-                    actions.move_to_element(target_span)
-                    actions.click_and_hold(target_span)
-                    actions.release(target_span)
-                    actions.perform()
+                    # 这里填你刚才抓包留下的 cap_token (明天如果失效，API 会失败，转网页点击)
+                    payload = {
+                        "task_name": "每日签到",
+                        "reward": "point",
+                        "cap_token": "d70bd4ba88:0ff1f6ed57af5072:b96dc36eaec8baffacc80a9c4badc2" 
+                    }
                     
-                    # 4. 如果物理点击被前端框架拦截，尝试强制派发底层 JavaScript 鼠标事件
+                    res = requests.post(api_url, headers=headers, json=payload, timeout=10)
+                    res_json = res.json()
+                    
+                    if res.status_code == 200 and res_json.get("code") == 200:
+                        logger_adapter.info("🎉 API 接口签到成功！")
+                        api_success = True
+                    else:
+                        logger_adapter.warning(f"⚠️ API 签到失败（Token 可能已过期）: {res_json}")
+                except Exception as e:
+                    logger_adapter.warning(f"⚠️ API 请求发生异常: {e}")
+
+                # ---------- 网页点击兜底方案（如果 API 失败） ----------
+                if not api_success:
+                    logger_adapter.info("尝试使用网页模拟点击兜底...")
                     try:
-                        driver.execute_script("""
-                            var evt = new MouseEvent('click', {
-                                bubbles: true,
-                                cancelable: true,
-                                view: window
-                            });
-                            arguments[0].dispatchEvent(evt);
-                        """, target_span)
-                        logger_adapter.info("已追加执行底层 JS 鼠标事件派发。")
-                    except Exception as js_e:
-                        logger_adapter.info(f"JS 事件派发跳过: {js_e}")
-                    
-                    logger_adapter.info("🎉 已点击 500 积分卡片，等待系统响应...")
-                    time.sleep(3)
-                    
-                    # --- 核心动作：截个图看看点击后网页到底弹了什么妖魔鬼怪 ---
-                    driver.save_screenshot("after_click.png")
-                    logger_adapter.info("已保存点击后的现场截图 after_click.png")
-                    
-                    # 处理可能出现的验证码
-                    try:
-                        state = wait_captcha_or_modal(driver, timeout)
-                        if state == "captcha":
-                            logger_adapter.info("领奖触发验证码，正在处理...")
-                            captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
-                            driver.switch_to.frame(captcha_iframe)
-                            process_captcha(driver, wait)
-                            driver.switch_to.default_content()
-                            logger_adapter.info("领奖验证码处理完毕")
-                    except Exception:
-                        pass
+                        # 如果弹窗还没出现，手动点一下主签到按钮
+                        try:
+                            sign_btn = wait.until(EC.presence_of_element_located((By.XPATH, "//button[contains(., '去签到')]")))
+                            driver.execute_script("arguments[0].click();", sign_btn)
+                            time.sleep(2)
+                        except Exception:
+                            pass
+
+                        wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
                         
-                except Exception as inner_e:
-                    logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
-                    
+                        target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
+                        driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", target_span)
+                        time.sleep(0.5)
+                        
+                        # 使用真实鼠标点击
+                        from selenium.webdriver.common.action_chains import ActionChains
+                        actions = ActionChains(driver)
+                        actions.move_to_element(target_span).click_and_hold(target_span).release(target_span).perform()
+                        
+                        logger_adapter.info("已尝试网页点击 500 积分...")
+                        time.sleep(5)
+                    except Exception as inner_e:
+                        logger_adapter.warning(f"⚠️ 网页点击兜底失败: {inner_e}")
+
         except Exception as e:
-            logger_adapter.info(f"签到流程结束（可能已签到或未找到按钮）: {e}")
+            logger_adapter.info(f"签到流程结束: {e}")
 
         # ================= 第四步：刷新页面并获取当前积分 =================
         try:
@@ -702,6 +721,29 @@ def run_checkin(account_user=None, account_pwd=None):
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
             current_points = 0
+
+        # 返回成功结果
+        logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
+        logger_adapter.info("签到任务执行成功！")
+        return {
+            'status': True,
+            'msg': '签到成功',
+            'points': current_points,
+            'username': masked_user,
+            'retries': retry_stats['count']
+        }
+
+    except Exception as e:
+        logger_adapter.error(f"签到任务执行失败: {e}")
+        import traceback
+        logger_adapter.error(f"详细错误信息: {traceback.format_exc()}")
+        return {
+            'status': False,
+            'msg': f'执行异常: {str(e)[:50]}...',
+            'points': 0,
+            'username': masked_user,
+            'retries': retry_stats['count']
+        }
 
         # ================= 第四步：刷新页面并获取当前积分 =================
         try:
