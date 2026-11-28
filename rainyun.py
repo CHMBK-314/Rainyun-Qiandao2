@@ -628,15 +628,25 @@ def run_checkin(account_user=None, account_pwd=None):
                     logger_adapter.warning(f"验证码环节异常: {captcha_e}")
                     driver.switch_to.default_content() 
 
-                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+                              # ================= 第三步：处理积分选择弹窗及后续验证码 =================
                 try:
                     wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
                     logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
                     
-                    reward_xpath = "//*[contains(text(), '500 积分')]"
-                    reward_btn = wait.until(EC.presence_of_element_located((By.XPATH, reward_xpath)))
-                    driver.execute_script("arguments[0].click();", reward_btn)
-                    logger_adapter.info("🎉 已选择 500 积分，等待系统响应...")
+                    # --- 关键修复点 ---
+                    # 1. 利用截图里的 class 精准定位到包含 500 积分的 span
+                    target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//span[contains(@class, 'daily-check-in__text') and contains(text(), '500')]")))
+                    
+                    # 2. 向上找它的父级元素（通常是那个带图标的可点击大框）
+                    # 很多时候点击文字没用，必须点击包裹它的父级 div
+                    clickable_card = target_span.find_element(By.XPATH, "./..") 
+                    
+                    # 3. 滚动到可视区域并强制点击父级卡片
+                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", clickable_card)
+                    time.sleep(0.5)
+                    driver.execute_script("arguments[0].click();", clickable_card)
+                    
+                    logger_adapter.info("🎉 已点击 500 积分卡片，等待系统响应...")
                     
                     time.sleep(3) # 等待弹窗反应
                     
@@ -653,9 +663,13 @@ def run_checkin(account_user=None, account_pwd=None):
                     except Exception:
                         pass
                         
-                    # 等待弹窗消失
-                    wait.until(EC.invisibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
-                    logger_adapter.info("签到弹窗已关闭！")
+                    # 尝试正常等待弹窗消失（如果前端慢，最多等 5 秒，不崩溃）
+                    try:
+                        WebDriverWait(driver, 5).until(EC.invisibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
+                        logger_adapter.info("签到弹窗已关闭！")
+                    except Exception:
+                        logger_adapter.warning("弹窗未消失，但强制继续执行...")
+                        
                     time.sleep(2)
                     
                 except Exception as inner_e:
@@ -664,15 +678,22 @@ def run_checkin(account_user=None, account_pwd=None):
         except Exception as e:
             logger_adapter.info(f"签到流程结束（可能已签到或未找到按钮）: {e}")
 
-        # ================= 第四步：获取当前积分 =================
+        # ================= 第四步：获取当前积分（更稳定的提取） =================
         try:
-            # 寻找积分数值
-            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '积分')]")))
-            points_raw = points_element.get_attribute("textContent")
-            if points_raw:
-                current_points = int(''.join(re.findall(r'\d+', points_raw)))
+            # 直接找左侧面板里最大的那个带数字的标题
+            # 雨云的积分通常在一个 class 包含 'points' 或普通的 h3 标签里
+            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), '分') or contains(@class, 'points')] | //div[contains(text(), '积分')]/preceding-sibling::h3")))
+            points_raw = points_element.text
+            
+            # 清理字符串，只保留数字
+            clean_points = ''.join(re.findall(r'\d+', points_raw))
+            if clean_points:
+                current_points = int(clean_points)
             else:
                 current_points = 0
+        except Exception as e:
+            logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
+            current_points = 0
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
             current_points = 0
