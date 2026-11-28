@@ -589,10 +589,9 @@ def run_checkin(account_user=None, account_pwd=None):
         dismiss_modal_confirm(driver, timeout)
         dismiss_modal_confirm(driver, timeout)
         
-                            # ================= 第一步：点击每日签到按钮 =================
+                                # ================= 第一步：点击每日签到按钮 =================
         try:
             logger_adapter.info("准备点击每日签到...")
-            # 寻找包含“去签到”或“每日签到”的按钮
             sign_xpath = "//button[contains(., '去签到') or contains(., '每日签到') or contains(., '已签到')]"
             sign_btn = wait.until(EC.presence_of_element_located((By.XPATH, sign_xpath)))
             
@@ -602,7 +601,6 @@ def run_checkin(account_user=None, account_pwd=None):
             if "已签到" in btn_text:
                 logger_adapter.info("今日似乎已经签到过了，跳过点击。")
             else:
-                # 滚动到屏幕中间并点击
                 driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", sign_btn)
                 time.sleep(0.5) 
                 try:
@@ -613,26 +611,38 @@ def run_checkin(account_user=None, account_pwd=None):
                 
                 logger_adapter.info("已点击去签到，等待后续动作...")
             
-                               # ================= 第三步：处理积分选择弹窗及后续验证码 =================
+                # ================= 第二步：处理可能出现的验证码 =================
+                try:
+                    state = wait_captcha_or_modal(driver, timeout)
+                    if state == "captcha":
+                        logger_adapter.info("触发验证码，正在处理...")
+                        captcha_iframe = wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "iframe[id^='tcaptcha_iframe']")))
+                        driver.switch_to.frame(captcha_iframe)
+                        process_captcha(driver, wait)
+                        driver.switch_to.default_content()
+                        driver.implicitly_wait(5)
+                        logger_adapter.info("验证码处理完毕")
+                except Exception as captcha_e:
+                    logger_adapter.warning(f"验证码环节异常: {captcha_e}")
+                    driver.switch_to.default_content() 
+
+                # ================= 第三步：处理积分选择弹窗及后续验证码 =================
                 try:
                     wait.until(EC.visibility_of_element_located((By.XPATH, "//*[contains(text(), '选择今日奖励')]")))
                     logger_adapter.info("发现奖励选择弹窗，准备选择 500 积分...")
                     
-                    # 1. 寻找包含“500 积分”的文字标签
-                    text_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
+                    target_span = wait.until(EC.presence_of_element_located((By.XPATH, "//*[contains(text(), '500 积分')]")))
                     
-                    # 2. 向上找两层，也就是包裹着图标和文字的“大卡片” (div)
-                    card_div = text_span.find_element(By.XPATH, "./../..")
+                    # 暴力 JS 连点父级和祖父级，确保触发
+                    logger_adapter.info("执行 JS 强制点击卡片...")
+                    driver.execute_script("arguments[0].parentNode.click();", target_span)
+                    time.sleep(1)
+                    driver.execute_script("arguments[0].parentNode.parentNode.click();", target_span)
                     
-                    # 3. 滚动到可视区域并通过 JS 强制点击“大卡片”
-                    driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", card_div)
-                    time.sleep(0.5)
-                    driver.execute_script("arguments[0].click();", card_div)
-                    logger_adapter.info("🎉 已点击 500 积分大卡片，等待系统响应...")
+                    logger_adapter.info("🎉 已发送领奖点击指令，等待系统响应...")
+                    time.sleep(5) # 强行等待后端处理
                     
-                    time.sleep(3) # 等待弹窗反应
-                    
-                    # 4. 领奖后极有可能触发人机验证码
+                    # 领奖后可能再次弹验证码
                     try:
                         state = wait_captcha_or_modal(driver, timeout)
                         if state == "captcha":
@@ -645,40 +655,41 @@ def run_checkin(account_user=None, account_pwd=None):
                     except Exception:
                         pass
                         
-                    # 5. 尝试关掉可能出现的“领取成功”确认弹窗
+                    # 尝试关闭可能出现的“确认”按钮
                     try:
-                        confirm_btn = WebDriverWait(driver, 3).until(
+                        confirm_btn = WebDriverWait(driver, 2).until(
                             EC.element_to_be_clickable((By.XPATH, "//button[contains(., '确') or contains(., '知道')]"))
                         )
                         driver.execute_script("arguments[0].click();", confirm_btn)
-                        logger_adapter.info("已关闭领奖确认弹窗")
+                        logger_adapter.info("已关闭额外提示弹窗")
                     except Exception:
                         pass
                         
-                    time.sleep(2)
-                    
                 except Exception as inner_e:
                     logger_adapter.warning(f"⚠️ 未出现选择弹窗（可能今天已签到或已选过）: {inner_e}")
                     
         except Exception as e:
             logger_adapter.info(f"签到流程结束（可能已签到或未找到按钮）: {e}")
 
-        # ================= 第四步：获取当前积分（防崩溃版） =================
+        # ================= 第四步：刷新页面并获取当前积分 =================
         try:
-            # 使用更宽泛的定位找积分，哪怕加上了逗号也能抓到
+            logger_adapter.info("刷新页面以同步最新积分...")
+            driver.refresh()  # 刷新页面，彻底解决遮挡和状态不同步的问题
+            time.sleep(3)
+            
+            # 重新寻找积分数值
             points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), ',') or contains(text(), '分')] | //div[contains(text(), '积分')]/preceding-sibling::h3")))
             
-            # 防止空指针异常（NoneType报错的元凶）
             if points_element is not None:
                 points_raw = points_element.text
-                if points_raw:
-                    # 正则提取数字，哪怕里面包含逗号或汉字也能安全转换
-                    clean_points = ''.join(re.findall(r'\d+', points_raw))
-                    current_points = int(clean_points) if clean_points else 0
-                else:
-                    current_points = 0
+                clean_points = ''.join(re.findall(r'\d+', points_raw))
+                current_points = int(clean_points) if clean_points else 0
             else:
                 current_points = 0
+                
+        except Exception as e:
+            logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
+            current_points = 0
                 
         except Exception as e:
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
