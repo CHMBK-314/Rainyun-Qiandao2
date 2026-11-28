@@ -589,18 +589,34 @@ def run_checkin(account_user=None, account_pwd=None):
         dismiss_modal_confirm(driver, timeout)
         dismiss_modal_confirm(driver, timeout)
         
-                # ================= 第一步：点击包含“未签到”的主按钮 =================
+                     # ================= 第一步：点击每日签到按钮 =================
         logger_adapter.info("准备点击每日签到...")
         try:
-            # 使用相对定位，寻找包含“未签到”文字的 button 按钮
-            sign_xpath = "//button[contains(., '未签到')]"
-            sign_btn = wait.until(EC.element_to_be_clickable((By.XPATH, sign_xpath)))
+            # 寻找包含“去签到”或“每日签到”的按钮
+            sign_xpath = "//button[contains(., '去签到') or contains(., '每日签到') or contains(., '已签到')]"
             
-            # 滚动到屏幕中间并点击
-            driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", sign_btn)
-            time.sleep(0.5) 
-            sign_btn.click()
-            logger_adapter.info("已点击每日签到，等待后续动作...")
+            # 等待元素出现
+            sign_btn = wait.until(EC.presence_of_element_located((By.XPATH, sign_xpath)))
+            
+            # 获取文字，如果是“已签到”，就跳过点击，防止重复报错
+            btn_text = sign_btn.text.replace('\n', ' ')
+            logger_adapter.info(f"找到签到按钮，当前状态文字：{btn_text}")
+            
+            if "已签到" in btn_text:
+                logger_adapter.info("今日似乎已经签到过了，跳过点击。")
+            else:
+                # 滚动到屏幕中间并点击
+                driver.execute_script("arguments[0].scrollIntoView({block: 'center'});", sign_btn)
+                time.sleep(0.5) 
+                try:
+                    sign_btn.click()
+                except Exception:
+                    logger_adapter.info("常规点击被拦截，使用 JS 强制点击...")
+                    driver.execute_script("arguments[0].click();", sign_btn)
+                
+                logger_adapter.info("已点击去签到，等待弹窗...")
+            
+            # 注意：下面的第二步和第三步保持你原来的样子，不用动
             
             # ================= 第二步：处理可能出现的验证码（保留原有的逻辑） =================
             try:
