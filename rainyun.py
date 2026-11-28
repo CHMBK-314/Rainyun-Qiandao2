@@ -687,7 +687,23 @@ def run_checkin(account_user=None, account_pwd=None):
             logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
             current_points = 0
 
-        # ================= 修复崩溃：补全 return 语句 =================
+        # ================= 第四步：刷新页面并获取当前积分 =================
+        try:
+            logger_adapter.info("刷新页面以同步最新积分...")
+            driver.refresh()
+            time.sleep(3)
+            
+            points_element = wait.until(EC.presence_of_element_located((By.XPATH, "//h3[contains(text(), ',') or contains(text(), '分')] | //div[contains(text(), '积分')]/preceding-sibling::h3")))
+            points_raw = points_element.text if points_element else ""
+            
+            clean_points = ''.join(re.findall(r'\d+', points_raw))
+            current_points = int(clean_points) if clean_points else 0
+            
+        except Exception as e:
+            logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
+            current_points = 0
+
+        # --- 下面这段成功 return 是在最外层 try 里面的 ---
         logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
         logger_adapter.info("签到任务执行成功！")
         return {
@@ -697,21 +713,22 @@ def run_checkin(account_user=None, account_pwd=None):
             'username': masked_user,
             'retries': retry_stats['count']
         }
-                
-        except Exception as e:
-            logger_adapter.warning(f"获取积分数据失败，将默认显示为 0: {e}")
-            current_points = 0
-            logger_adapter.info(f"当前剩余积分: {current_points} | 约为 {current_points / 2000:.2f} 元")
-            logger_adapter.info("签到任务执行成功！")
-            return {
-                'status': True,
-                'msg': '签到成功',
-                'points': current_points,
-                'username': masked_user,
-                'retries': retry_stats['count']
-        }
-            
+
     except Exception as e:
+        # 这是专门用来捕获最外层致命错误的
+        logger_adapter.error(f"签到任务执行失败: {e}")
+        import traceback
+        logger_adapter.error(f"详细错误信息: {traceback.format_exc()}")
+        return {
+            'status': False,
+            'msg': f'执行异常: {str(e)[:50]}...',
+            'points': 0,
+            'username': masked_user,
+            'retries': retry_stats['count']
+        }
+
+    except Exception as e:
+        # 这是专门用来捕获最外层致命错误的
         logger_adapter.error(f"签到任务执行失败: {e}")
         import traceback
         logger_adapter.error(f"详细错误信息: {traceback.format_exc()}")
