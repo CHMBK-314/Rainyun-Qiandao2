@@ -154,7 +154,7 @@ jobs:
           path: temp/cookies
           key: rainyun-cookies-${{ steps.hash.outputs.user_hash }}-${{ github.run_id }}
       - name: 上传点击后的截图
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v4
         if: always()
         with:
           name: debug-screenshot
