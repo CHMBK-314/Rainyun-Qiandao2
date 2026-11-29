@@ -644,7 +644,7 @@ def run_checkin(account_user=None, account_pwd=None):
                     actions.move_to_element(target_span).click_and_hold(target_span).release(target_span).perform()
                     
                     logger_adapter.info("🎉 已发出点击指令，等待 3 秒后强制刷新页面！")
-                    time.sleep(3) # 只等 3 秒，不等它转完圈
+                    time.sleep(15) # 只等 3 秒，不等它转完圈
                     
                     # 强行中断前端等待，直接刷新页面，看后端到底认不认账
                     driver.refresh()
