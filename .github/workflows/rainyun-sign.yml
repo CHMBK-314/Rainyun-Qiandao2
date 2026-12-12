@@ -170,7 +170,7 @@ jobs:
           # 现使用最新稳定版 3.15（manifest 已提供 26.04 x64 构建；本项目的 opencv 为
           # cp37-abi3 稳定 ABI wheel、selenium/requests/webdriver-manager 均为纯 Python，兼容）。
           # 若后续新版本出现兼容问题，可直接回退为 '3.13' 或 '3.12'。
-          python-version: '3.15'
+          python-version: '3.10'
       
       - name: 缓存Python依赖
         if: steps.state.outputs.skip != 'true'
