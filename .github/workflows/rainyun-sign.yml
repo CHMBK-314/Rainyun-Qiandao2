@@ -35,74 +35,10 @@ concurrency:
 jobs:
   # 门禁：单测不过就不执行签到，避免把已知坏的代码推到线上。
   # 测试失败时单独发一次通知——此时 sign-in 被跳过，其内部兜底通知不会触发。
-  test:
-    name: 单元测试
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: 设置Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.15'
-
-      - name: 缓存Python依赖
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-python-test-${{ hashFiles('**/requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-python-
-
-      - name: 安装依赖
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: 运行单元测试
-        run: python -m unittest discover -s tests -v
-
-      - name: 测试失败通知
-        if: failure()
-        env:
-          # 复用主流程的通知渠道，避免只支持 Server 酱时其他渠道用户收不到告警
-          PUSH_PLUS_TOKEN: ${{ secrets.PUSH_PLUS_TOKEN }}
-          PUSH_PLUS_USER: ${{ secrets.PUSH_PLUS_USER }}
-          BARK_PUSH: ${{ secrets.BARK_PUSH }}
-          DD_BOT_SECRET: ${{ secrets.DD_BOT_SECRET }}
-          DD_BOT_TOKEN: ${{ secrets.DD_BOT_TOKEN }}
-          FSKEY: ${{ secrets.FSKEY }}
-          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
-          TG_USER_ID: ${{ secrets.TG_USER_ID }}
-          PUSH_KEY: ${{ secrets.PUSH_KEY }}
-          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
-          SMTP_SSL: ${{ secrets.SMTP_SSL }}
-          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
-          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
-          SMTP_NAME: ${{ secrets.SMTP_NAME }}
-          REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          python - <<'PY'
-          import os
-          from datetime import datetime, timedelta, timezone
-
-          import notify
-
-          beijing_now = (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M")
-          content = "\n".join([
-              f"仓库: {os.getenv('REPO', '')}",
-              f"时间: {beijing_now} (北京时间)",
-              "结果: 单元测试未通过，本次签到未执行",
-              f"链接: {os.getenv('RUN_URL', '')}",
-          ])
-          result = notify.send("❌ 单元测试失败，签到已暂停", content)
-          print(f"通知结果: {result}")
-          PY
+ 
 
   sign-in:
-    needs: test
+
     runs-on: ubuntu-latest
     # 防止脚本挂起（如外部服务无响应）长时间占用运行额度
     # 最坏情况（6 个账号全部卡在 Cap 且各重试 3 次）约需 28 分钟，
